@@ -69,8 +69,16 @@ class Ollama:
     # ── generate ────────────────────────────────────────────────────
 
     def generate(
-        self, prompt: str, *, system: str = "", model: str | None = None, json_mode: bool = False
+        self,
+        prompt: str,
+        *,
+        system: str = "",
+        model: str | None = None,
+        json_mode: bool = False,
+        schema: dict[str, Any] | None = None,
     ) -> str:
+        """One completion. `schema` (a JSON schema) constrains the output to
+        it (Ollama structured outputs); `json_mode` only asks for any JSON."""
         body: dict[str, Any] = {
             "model": model or self.gen_model,
             "prompt": prompt,
@@ -78,7 +86,9 @@ class Ollama:
         }
         if system:
             body["system"] = system
-        if json_mode:
+        if schema is not None:
+            body["format"] = schema
+        elif json_mode:
             body["format"] = "json"
         if self.num_ctx:
             body["options"] = {"num_ctx": self.num_ctx}
@@ -86,8 +96,15 @@ class Ollama:
         data = self._post("/api/generate", body)
         return data["response"]
 
-    def generate_json(self, prompt: str, *, system: str = "", model: str | None = None) -> Any:
-        raw = self.generate(prompt, system=system, model=model, json_mode=True)
+    def generate_json(
+        self,
+        prompt: str,
+        *,
+        system: str = "",
+        model: str | None = None,
+        schema: dict[str, Any] | None = None,
+    ) -> Any:
+        raw = self.generate(prompt, system=system, model=model, json_mode=True, schema=schema)
         return json.loads(raw)
 
     # ── embed ───────────────────────────────────────────────────────

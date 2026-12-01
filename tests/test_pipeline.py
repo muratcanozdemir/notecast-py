@@ -432,3 +432,54 @@ def test_auto_scan_tolerates_bad_stored_int_config(conn, fake_ollama):
     db.set_config(conn, "classify_every", "abc")  # e.g. written by an older version
     report = pipeline.auto_scan(conn, fake_ollama())
     assert report["processed"] == 0
+
+
+# ── structured outputs (seen from llama3.2:1b against real Ollama) ──
+
+
+def _processed_notes(conn, n=2):
+    db.add_theme(conn, "Tech", is_base=True)
+    db.add_theme(conn, "Personal", is_base=True)
+    ids = []
+    for i in range(n):
+        nid = db.add_note(conn, f"N{i}", "c")
+        db.update_note(conn, nid, status="processed", summary="s")
+        ids.append(nid)
+    return ids
+
+
+@pytest.mark.parametrize(
+    "wrap",
+    [
+        lambda m: {"notes": m},
+        lambda m: {"notes": [{"id": k, "theme": v[0]} for k, v in m.items()]},
+        lambda m: [{"id": k, "themes": v} for k, v in m.items()],
+    ],
+    ids=["notes-object", "notes-list-theme", "top-level-list-themes"],
+)
+def test_classify_accepts_wrapped_replies(conn, fake_ollama, wrap):
+    a, b = _processed_notes(conn)
+    llm = fake_ollama(json_responses=[wrap({a: ["Tech"], b: ["Personal"]})])
+    assert pipeline.classify_notes(conn, llm) == 2
+
+
+def test_classify_sends_schema_with_note_ids_and_theme_enum(conn, fake_ollama):
+    a, b = _processed_notes(conn)
+    llm = fake_ollama(json_responses=[{a: ["Tech"], b: ["Tech"]}])
+    pipeline.classify_notes(conn, llm)
+    schema = llm.schemas[0]
+    assert set(schema["required"]) == {a, b}
+    assert schema["properties"][a]["items"]["enum"] == ["Personal", "Tech"]
+
+
+def test_process_and_organize_send_schemas(conn, fake_ollama):
+    db.add_note(conn, "T", "c")
+    llm = fake_ollama(json_responses=[{"summary": "s", "keywords": []}])
+    pipeline.process_notes(conn, llm)
+    assert llm.schemas[0]["required"] == ["summary", "keywords"]
+
+    _, ids = _theme_with_scanned_notes(conn, "Tech", ["n1", "n2"])
+    llm = fake_ollama(json_responses=[{"subtopics": []}])
+    pipeline.organize_themes(conn, llm)
+    items = llm.schemas[0]["properties"]["subtopics"]["items"]
+    assert set(items["properties"]["note_ids"]["items"]["enum"]) >= set(ids)
