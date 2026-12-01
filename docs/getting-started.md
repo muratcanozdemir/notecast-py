@@ -11,7 +11,7 @@ notecast needs Python 3.12 or newer, and two programs:
 <!-- docs-test: skip -->
 ```bash
 uv tool install notecast      # or: pipx install notecast
-ollama pull llama3.2:1b       # summaries, classification, subtopics
+ollama pull llama3.2:3b       # summaries, classification, subtopics
 ollama pull nomic-embed-text  # embeddings for "similar notes"
 ```
 

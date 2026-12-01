@@ -8,7 +8,8 @@ so the examples and docs can run end to end without a model:
   else to the first theme
 - organize → the theme's notes split into two subtopics
 
-Embeddings are bag-of-words hashes, so notes sharing words are similar.
+Embeddings are bag-of-words hashes with `Tags:` weighted heavily, so notes
+sharing tags are similar.
 """
 
 from __future__ import annotations
@@ -29,10 +30,18 @@ def _words(text: str) -> list[str]:
     return [w for w in _WORD.findall(text.lower()) if w not in _STOP]
 
 
+_TAGS = re.compile(r"^Tags:(.*)$", re.MULTILINE | re.IGNORECASE)
+
+
 def _embed(text: str) -> list[float]:
+    """Bag of words, with a note's `Tags:` weighted heavily, so that notes
+    sharing tags come out close (as with a real embedding model)."""
     vec = [0.0] * _DIM
-    for word in _words(text):
-        vec[int(hashlib.md5(word.encode()).hexdigest(), 16) % _DIM] += 1.0
+    weighted = [(w, 1.0) for w in _words(text)]
+    for tags in _TAGS.findall(text):
+        weighted += [(w, 6.0) for w in _WORD.findall(tags.lower())]
+    for word, weight in weighted:
+        vec[int(hashlib.md5(word.encode()).hexdigest(), 16) % _DIM] += weight
     return vec
 
 
@@ -73,7 +82,7 @@ def _answer(prompt: str) -> dict[str, Any]:
 
 
 class _Handler(BaseHTTPRequestHandler):
-    models: ClassVar[list[str]] = ["llama3.2:1b", "nomic-embed-text:latest"]
+    models: ClassVar[list[str]] = ["llama3.2:3b", "nomic-embed-text:latest"]
 
     def log_message(self, *args: Any) -> None:  # keep test output quiet
         pass

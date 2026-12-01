@@ -389,10 +389,10 @@ def test_config_get_unknown_key_errors(runner, cli_env):
 
 def test_scan_reports_missing_models(runner, cli_env, monkeypatch):
     monkeypatch.setattr("notecast.llm.Ollama.ping", lambda self: True)
-    monkeypatch.setattr("notecast.llm.Ollama.missing_models", lambda self: ["llama3.2:1b"])
+    monkeypatch.setattr("notecast.llm.Ollama.missing_models", lambda self: ["llama3.2:3b"])
     result = invoke(runner, "scan", "--stage", "process")
     assert result.exit_code == 1
-    assert "ollama pull llama3.2:1b" in result.output
+    assert "ollama pull llama3.2:3b" in result.output
 
 
 def test_scan_aborts_on_outage_and_keeps_notes_pending(runner, cli_env, tmp_path, monkeypatch):
@@ -447,3 +447,17 @@ def test_reset_full_keeps_base_theme_edges(runner, cli_env):
     conn = db.connect(str(cli_env))
     assert sorted(t.name for t in db.list_themes(conn)) == ["Child", "Parent"]
     assert len(db.all_edges(conn)) == 1
+
+
+def test_search_similar_respects_threshold_config(runner, cli_env, tmp_path):
+    (tmp_path / "a.md").write_text("# Target Note")
+    (tmp_path / "b.md").write_text("# Other Note")
+    invoke(runner, "add", str(tmp_path / "a.md"))
+    invoke(runner, "add", str(tmp_path / "b.md"))
+    conn = db.connect(str(cli_env))
+    target, other = db.list_notes(conn)
+    db.update_note(conn, target.id, vector=[1.0, 0.0], status="processed")
+    db.update_note(conn, other.id, vector=[0.8, 0.6], status="processed")  # cosine 0.8
+    assert "similar to" in invoke(runner, "search", "Target", "--similar").output
+    invoke(runner, "config", "set", "similar_threshold", "0.9")
+    assert "similar to" not in invoke(runner, "search", "Target", "--similar").output

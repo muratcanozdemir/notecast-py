@@ -508,7 +508,7 @@ def note_theme_names(conn: sqlite3.Connection, note_ids: list[str]) -> dict[str,
 
 DEFAULTS: dict[str, str] = {
     "ollama_url": "http://localhost:11434",
-    "gen_model": "llama3.2:1b",
+    "gen_model": "llama3.2:3b",
     "embed_model": "nomic-embed-text",
     "ollama_timeout": "120",
     "num_ctx": "8192",
@@ -517,6 +517,8 @@ DEFAULTS: dict[str, str] = {
     "organize_after": "2",
     "consolidate_after": "3",
     "split_threshold": "15",
+    "consolidate_min_notes": "3",
+    "similar_threshold": "0.7",
     "language": "english",
     "context": "",
 }
@@ -530,6 +532,15 @@ def _positive_int(value: str) -> None:
 def _non_negative_int(value: str) -> None:
     if not value.isdigit():
         raise ValueError("must be a non-negative integer (0 = Ollama default)")
+
+
+def _unit_float(value: str) -> None:
+    try:
+        number = float(value)
+    except ValueError:
+        raise ValueError("must be a number between 0 and 1") from None
+    if not 0.0 <= number <= 1.0:
+        raise ValueError("must be a number between 0 and 1")
 
 
 def _url(value: str) -> None:
@@ -557,6 +568,8 @@ _VALIDATORS: dict[str, Callable[[str], None]] = {
     "organize_after": _positive_int,
     "consolidate_after": _positive_int,
     "split_threshold": _positive_int,
+    "consolidate_min_notes": _positive_int,
+    "similar_threshold": _unit_float,
     "language": _non_empty,
     "context": _any,
 }
@@ -593,6 +606,14 @@ def get_int_config(conn: sqlite3.Connection, key: str) -> int:
         return int(value)
     except ValueError:
         return int(DEFAULTS[key])
+
+
+def get_float_config(conn: sqlite3.Connection, key: str) -> float:
+    """Float config value; falls back to the default if the stored value is bad."""
+    try:
+        return float(get_config(conn, key))
+    except ValueError:
+        return float(DEFAULTS[key])
 
 
 def set_config(conn: sqlite3.Connection, key: str, value: str) -> None:

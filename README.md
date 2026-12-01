@@ -11,7 +11,7 @@ appearing together. Ollama-first, CLI-only, one SQLite file, no cloud.
 <!-- docs-test: skip -->
 ```bash
 uv tool install notecast        # or: pipx install notecast
-ollama pull llama3.2:1b
+ollama pull llama3.2:3b
 ollama pull nomic-embed-text
 ```
 
@@ -45,7 +45,7 @@ add ─► pending ─[process]─► processed ─[classify]─► scanned ─[
 | Stage | |
 |---|---|
 | **process** | one LLM call per note: summary + keywords; plus an embedding |
-| **classify** | each note into 1–3 of your themes |
+| **classify** | each note into the theme that fits it best (up to 3) |
 | **organize** | themes over `split_threshold` notes get 2–4 subthemes, reusing existing ones |
 | **consolidate** | themes sharing most of their notes get linked; empty ones pruned; no LLM |
 

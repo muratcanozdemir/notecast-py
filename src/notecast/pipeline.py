@@ -248,7 +248,9 @@ def _classify_prompt(themes: list[db.Theme], notes: list[db.Note]) -> str:
     return (
         f"Available themes:\n{theme_list}\n\n"
         f"Notes to classify:\n{note_list}\n\n"
-        f"Assign each note to 1-3 themes. Return a JSON object mapping "
+        f"For each note, pick the ONE theme that fits it best. Add a second or "
+        f"third theme only if the note is clearly and substantially about that "
+        f"theme too; most notes have exactly one. Return a JSON object mapping "
         f"note ids to lists of theme names. Use ONLY the theme names listed above.\n"
         f"Return ONLY valid JSON."
     )
@@ -438,14 +440,24 @@ def organize_themes(conn: sqlite3.Connection, llm: Ollama, *, verbose: bool = Fa
 
 
 def consolidate_themes(
-    conn: sqlite3.Connection, *, cooccurrence_threshold: float = 0.5, verbose: bool = False
+    conn: sqlite3.Connection,
+    *,
+    cooccurrence_threshold: float = 0.5,
+    min_notes: int | None = None,
+    verbose: bool = False,
 ) -> dict[str, int]:
     """Structural pass — no LLM needed.
 
-    - Detect co-occurrence: if ≥50% of theme A's notes also appear in
-      theme B, add a parent edge A→B.
+    - Detect co-occurrence: if ≥50% of derived theme A's notes also appear
+      in a theme B at least as large, add a parent edge A→B. Base themes
+      are never re-parented. A needs at least
+      `min_notes` notes (config consolidate_min_notes): with one or two
+      notes, a single shared note is "100% overlap" and links unrelated
+      themes.
     - Prune empty non-base themes.
     """
+    if min_notes is None:
+        min_notes = db.get_int_config(conn, "consolidate_min_notes")
     themes = db.list_themes(conn)
     edges_added = 0
     pruned = 0
@@ -459,14 +471,16 @@ def consolidate_themes(
     existing_edges = set(db.all_edges(conn))
 
     for t in themes:
+        if t.is_base:  # your anchors: only you decide where they sit
+            continue
         my_notes = theme_notes.get(t.id, set())
-        if not my_notes:
+        if len(my_notes) < max(min_notes, 1):
             continue
         for other in themes:
             if other.id == t.id:
                 continue
             other_notes = theme_notes.get(other.id, set())
-            if not other_notes:
+            if len(other_notes) < len(my_notes):  # a parent is at least as broad
                 continue
             overlap = len(my_notes & other_notes) / len(my_notes)
             if overlap >= cooccurrence_threshold:

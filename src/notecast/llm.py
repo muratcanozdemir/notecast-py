@@ -28,7 +28,7 @@ class Ollama:
     def __init__(
         self,
         base_url: str = "http://localhost:11434",
-        gen_model: str = "llama3.2:1b",
+        gen_model: str = "llama3.2:3b",
         embed_model: str = "nomic-embed-text",
         *,
         timeout: float = 120.0,
