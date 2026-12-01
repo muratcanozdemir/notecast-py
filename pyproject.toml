@@ -2,11 +2,33 @@
 name = "notecast"
 version = "0.1.0"
 description = "Local note engine — LLM-driven knowledge graph. Ollama-first."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Murat Can Ozdemir" }]
 requires-python = ">=3.12"
+keywords = ["notes", "knowledge-graph", "llm", "ollama", "cli", "sqlite"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business",
+    "Topic :: Text Processing :: Indexing",
+]
 dependencies = [
     "click>=8.1",
     "graphviz>=0.20",
 ]
+
+[project.urls]
+Homepage = "https://github.com/muratcanozdemir/notecast-py"
+Issues = "https://github.com/muratcanozdemir/notecast-py/issues"
+Changelog = "https://github.com/muratcanozdemir/notecast-py/blob/main/CHANGELOG.md"
 
 [project.scripts]
 notecast = "notecast.cli:cli"
@@ -19,11 +41,14 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/notecast"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE", "CHANGELOG.md", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
