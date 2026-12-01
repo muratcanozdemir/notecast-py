@@ -1,112 +1,94 @@
-# NoteCast (Python port)
+# notecast
 
-Local note engine that uses an LLM to build and evolve a knowledge graph.
-Ollama-first, CLI-only, zero cloud dependencies.
+A local note engine that uses a small LLM to organise your notes into a
+knowledge graph. Point it at a folder of Markdown or text files: it
+summarises each note, tags it with keywords, sorts it into themes, splits
+themes that grow too big into subthemes, and links themes that keep
+appearing together. Ollama-first, CLI-only, one SQLite file, no cloud.
 
-Ported from [AlexWasHeree/NoteCast](https://github.com/AlexWasHeree/NoteCast) (TypeScript/Bun).
+**Docs: <https://muratcanozdemir.github.io/notecast-py/>**
 
-## Dependencies
-
-**Python**: `click`, `graphviz` (Python wrapper).  
-**System**: [Ollama](https://ollama.com), [Graphviz](https://graphviz.org) (`apt install graphviz` / `brew install graphviz`).  
-**Models** (pull once):
-
-```sh
-ollama pull llama3.2:1b
+<!-- docs-test: skip -->
+```bash
+uv tool install notecast        # or: pipx install notecast
+ollama pull llama3.2:3b
 ollama pull nomic-embed-text
 ```
 
-## Install
+Python 3.12 or newer. Needs [Ollama](https://ollama.com) running locally,
+and [Graphviz](https://graphviz.org) for `notecast graph`
+(`apt install graphviz` / `brew install graphviz`).
 
-```sh
-uv pip install -e .
+## What it does
+
+```bash
+export NOTECAST_DB=~/.notecast.db         # one database for all your notes
+
+notecast theme add Tech --base            # anchors for classification
+notecast theme add Personal --base
+notecast add-batch ~/notes -x README.md   # re-running skips unchanged files
+
+notecast scan                             # run the stages that are due
+notecast scan --stage classify -v         # or one stage at a time
+
+notecast status
+notecast search "kubernetes" --similar    # full text + similar notes by embedding
+notecast theme list
+notecast graph                            # → notecast-graph.svg
 ```
 
-## What changed from the original
+```text
+add ─► pending ─[process]─► processed ─[classify]─► scanned ─[organize]─► organized
+                                                                 [consolidate]: themes only
+```
 
-- **No Bun/TypeScript**: pure Python, stdlib where possible.
-- **No YAKE**: keywords extracted by the LLM during summarization (one call instead of two).
+| Stage | |
+|---|---|
+| **process** | one LLM call per note: summary + keywords; plus an embedding |
+| **classify** | each note into the theme that fits it best (up to 3) |
+| **organize** | themes over `split_threshold` notes get 2–4 subthemes, reusing existing ones |
+| **consolidate** | themes sharing most of their notes get linked; empty ones pruned; no LLM |
+
+If Ollama goes away mid-scan, the scan stops and leaves notes queued; bad
+model output fails only the note it was for. See
+[The pipeline](https://muratcanozdemir.github.io/notecast-py/guides/pipeline/).
+
+## Examples
+
+[`examples/`](https://github.com/muratcanozdemir/notecast-py/tree/main/examples) has a quickstart, a folder import, a nightly cron
+job and a Python script, with sample notes. The test suite runs all of
+them against a stand-in Ollama.
+
+## Differences from the original
+
+A Python port of [AlexWasHeree/NoteCast](https://github.com/AlexWasHeree/NoteCast)
+(TypeScript/Bun):
+
+- **No Bun/TypeScript**: pure Python, standard library where possible.
+- **No YAKE**: keywords come from the LLM during summarisation (one call instead of two).
 - **No LanceDB**: vectors stored as JSON in SQLite, cosine similarity in pure Python. Fine for <10k notes.
 - **No server**: CLI only, talks directly to SQLite.
-- **No .env / API keys**: Ollama at localhost:11434 by default. Config in SQLite via `notecast config set`.
-- **FTS5**: full-text search on notes via `notecast search`.
-- **`notecast scan --stage auto`**: auto-chains process→classify→organize→consolidate based on thresholds.
-- **Graphviz SVG**: `notecast graph` renders the theme DAG.
+- **No .env / API keys**: Ollama at `localhost:11434` by default; settings in SQLite via `notecast config set`.
+- **FTS5**: full-text search via `notecast search`.
+- **`notecast scan`**: auto-chains process → classify → organize → consolidate based on thresholds.
+- **Graphviz**: `notecast graph` renders the theme DAG.
 
-## Pipeline
+## Development
 
-```
-add note
-    │
-  pending ─[process]─► processed ─[classify]─► scanned ─[organize]─► organized
-                                                                          │
-                                                       [consolidate] ◄────┘
-                                                             │
-                                                        organized (refined DAG)
+<!-- docs-test: skip -->
+```bash
+uv sync --group dev
+uv run pytest
 ```
 
-**process**: LLM summarizes + extracts keywords; embedding generated. One call.  
-**classify**: Assigns notes to existing themes (1-3 each).  
-**organize**: Splits overloaded themes into subtopics.  
-**consolidate**: Detects co-occurrence, adds DAG edges, prunes empties. No LLM needed.
+See [Development](https://muratcanozdemir.github.io/notecast-py/development/)
+for checks, tests and releases.
 
-## Hotspots
-<img src="./graph.svg">
+## Call graph
 
-## Usage
+Symbol-level coupling across the repository, coloured by Leiden community (generated by [codegraph-lsp](https://github.com/muratcanozdemir/codegraph-lsp)):
 
-```sh
-# base themes (need at least one before classifying)
-notecast theme add Tech --base
-notecast theme add Personal --base
-notecast theme add Work --base
-
-# add notes
-notecast add my-note.md
-notecast add my-note.md --process     # add + immediately process
-notecast add-batch ~/notes/ --ext .md,.txt
-
-# pipeline
-notecast scan                          # auto-detect what's ready
-notecast scan --stage process          # just process pending
-notecast scan --stage classify -v      # classify with verbose output
-
-# inspect
-notecast status
-notecast search "kubernetes"
-notecast search "kubernetes" --similar # + semantically similar notes
-notecast theme list
-
-# graph
-notecast graph                         # → notecast-graph.svg
-notecast graph -o my-graph --format png
-
-# config
-notecast config get
-notecast config set gen_model mistral:7b
-notecast config set split_threshold 20
-
-# maintenance
-notecast retry-failed
-notecast reset                         # soft: re-queue scanned notes
-notecast reset --full                  # delete everything
-```
-
-## Config
-
-Stored in SQLite. Env override: `NOTECAST_DB` for database path.
-
-| Key                | Default                  | Description                              |
-|--------------------|--------------------------|------------------------------------------|
-| `ollama_url`       | `http://localhost:11434` | Ollama API base URL                      |
-| `gen_model`        | `llama3.2:1b`            | Model for summarization/classification   |
-| `embed_model`      | `nomic-embed-text`       | Model for embeddings                     |
-| `classify_every`   | `10`                     | Processed notes before auto-classify     |
-| `organize_after`   | `2`                      | Classify runs before auto-organize       |
-| `consolidate_after`| `3`                      | Organize runs before auto-consolidate    |
-| `split_threshold`  | `15`                     | Notes in theme before considering split  |
-| `language`         | `english`                | Language for LLM prompts                 |
-| `context`          | (empty)                  | Domain context injected into prompts     |
+![Call graph of notecast-py](https://raw.githubusercontent.com/muratcanozdemir/notecast-py/main/codegraph.svg)
 
 ## License
 

@@ -10,9 +10,10 @@ from pathlib import Path
 import click
 
 from notecast import db
-from notecast.llm import Ollama
+from notecast.llm import Ollama, OllamaUnavailable
 
 _HEADING_RE = re.compile(r"^#\s+(.+)", re.MULTILINE)
+
 
 def _conn() -> db.sqlite3.Connection:
     conn = db.connect()
@@ -25,8 +26,26 @@ def _llm(conn: db.sqlite3.Connection) -> Ollama:
         base_url=db.get_config(conn, "ollama_url"),
         gen_model=db.get_config(conn, "gen_model"),
         embed_model=db.get_config(conn, "embed_model"),
+        timeout=db.get_int_config(conn, "ollama_timeout"),
+        num_ctx=db.get_int_config(conn, "num_ctx") or None,
     )
 
+
+def _require_ollama(llm: Ollama) -> None:
+    """Exit with a helpful message unless Ollama is up and the models are pulled."""
+    if not llm.ping():
+        click.echo("error: cannot reach Ollama", err=True)
+        raise SystemExit(1)
+    missing = llm.missing_models()
+    if missing:
+        pulls = "; ".join(f"ollama pull {m}" for m in missing)
+        click.echo(f"error: model(s) not pulled: {', '.join(missing)} — run: {pulls}", err=True)
+        raise SystemExit(1)
+
+
+def _abort_unavailable(e: OllamaUnavailable) -> None:
+    click.echo(f"error: {e} — stopped; remaining notes left queued", err=True)
+    raise SystemExit(1)
 
 
 def _extract_title(filepath: Path, base_dir: Path | None = None) -> str:
@@ -64,6 +83,7 @@ def _extract_title(filepath: Path, base_dir: Path | None = None) -> str:
 
 # ── root ────────────────────────────────────────────────────────────
 
+
 @click.group()
 @click.version_option(package_name="notecast")
 def cli() -> None:
@@ -72,9 +92,12 @@ def cli() -> None:
 
 # ── add ─────────────────────────────────────────────────────────────
 
+
 @cli.command()
 @click.argument("path", type=click.Path(exists=True, dir_okay=False))
-@click.option("--title", "-t", default=None, help="Override title (default: auto-detect from heading).")
+@click.option(
+    "--title", "-t", default=None, help="Override title (default: auto-detect from heading)."
+)
 @click.option("--process", "-p", is_flag=True, help="Immediately process after adding.")
 def add(path: str, title: str | None, process: bool) -> None:
     """Add a note from a file."""
@@ -82,30 +105,39 @@ def add(path: str, title: str | None, process: bool) -> None:
     content = p.read_text(errors="replace")
     t = title or _extract_title(p)
     conn = _conn()
-    nid = db.add_note(conn, t, content, source_path=str(p.resolve()))
-    click.echo(f"added {nid}: {t}")
+    nid, action = db.upsert_note_from_source(conn, t, content, str(p.resolve()))
+    click.echo(f"{action} {nid}: {t}")
 
     if process:
         from notecast.pipeline import process_notes
+
         llm = _llm(conn)
-        if not llm.ping():
-            click.echo("error: cannot reach Ollama", err=True)
-            raise SystemExit(1)
-        n = process_notes(conn, llm, verbose=True)
+        _require_ollama(llm)
+        try:
+            n = process_notes(conn, llm, verbose=True)
+        except OllamaUnavailable as e:
+            _abort_unavailable(e)
         click.echo(f"processed {n} note(s)")
 
 
 @cli.command("add-batch")
 @click.argument("directory", type=click.Path(exists=True, file_okay=False))
-@click.option("--ext", default=".md,.txt", help="Comma-separated extensions to include.")
-@click.option("--exclude", "-x", multiple=True,
-              help="Glob patterns to exclude (repeatable). E.g. -x SUMMARY.md -x '**/README.md'")
+@click.option(
+    "--ext", default=".md,.txt", show_default=True, help="Comma-separated extensions to include."
+)
+@click.option(
+    "--exclude",
+    "-x",
+    multiple=True,
+    help="Glob patterns to exclude (repeatable). E.g. -x SUMMARY.md -x '**/README.md'",
+)
 @click.option("--dry-run", is_flag=True, help="Show what would be added without adding.")
 def add_batch(directory: str, ext: str, exclude: tuple[str, ...], dry_run: bool) -> None:
     """Add all matching files from a directory."""
     exts = {e if e.startswith(".") else f".{e}" for e in (part.strip() for part in ext.split(","))}
     d = Path(directory)
     conn = _conn()
+    actions = {"added": 0, "updated": 0, "unchanged": 0}
     count = 0
     skipped = 0
     for f in sorted(d.rglob("*")):
@@ -120,22 +152,53 @@ def add_batch(directory: str, ext: str, exclude: tuple[str, ...], dry_run: bool)
             click.echo(f"  [dry] {title}  ← {rel}")
         else:
             content = f.read_text(errors="replace")
-            nid = db.add_note(conn, title, content, source_path=str(f.resolve()))
-            click.echo(f"  {nid}: {title}")
+            nid, action = db.upsert_note_from_source(
+                conn,
+                title,
+                content,
+                str(f.resolve()),
+                commit=False,
+            )
+            actions[action] += 1
+            if action != "unchanged":
+                click.echo(f"  {action} {nid}: {title}")
         count += 1
-    verb = "would add" if dry_run else "added"
-    click.echo(f"{verb} {count} note(s), skipped {skipped}")
+    conn.commit()
+    if dry_run:
+        click.echo(f"would add {count} note(s), skipped {skipped}")
+    else:
+        click.echo(
+            f"added {actions['added']}, updated {actions['updated']}, "
+            f"unchanged {actions['unchanged']} note(s), skipped {skipped}"
+        )
 
 
 # ── scan ────────────────────────────────────────────────────────────
 
+
 @cli.command()
-@click.option("--stage", type=click.Choice(
-    ["auto", "process", "classify", "organize", "consolidate"]),
-    default="auto", help="Run a specific stage or auto-detect.")
-@click.option("-v", "--verbose", is_flag=True)
+@click.option(
+    "--stage",
+    type=click.Choice(["auto", "process", "classify", "organize", "consolidate"]),
+    default="auto",
+    help="Run a specific stage or auto-detect.",
+)
+@click.option("-v", "--verbose", is_flag=True, help="Print per-note progress to stderr.")
 def scan(stage: str, verbose: bool) -> None:
     """Run pipeline stages."""
+    conn = _conn()
+    llm = _llm(conn)
+
+    if stage != "consolidate":
+        _require_ollama(llm)
+
+    try:
+        _run_stage(stage, conn, llm, verbose)
+    except OllamaUnavailable as e:
+        _abort_unavailable(e)
+
+
+def _run_stage(stage: str, conn: db.sqlite3.Connection, llm: Ollama, verbose: bool) -> None:
     from notecast.pipeline import (
         auto_scan,
         classify_notes,
@@ -143,13 +206,6 @@ def scan(stage: str, verbose: bool) -> None:
         organize_themes,
         process_notes,
     )
-
-    conn = _conn()
-    llm = _llm(conn)
-
-    if stage != "consolidate" and not llm.ping():
-        click.echo("error: cannot reach Ollama", err=True)
-        raise SystemExit(1)
 
     if stage == "auto":
         report = auto_scan(conn, llm, verbose=verbose)
@@ -170,6 +226,7 @@ def scan(stage: str, verbose: bool) -> None:
 
 # ── status ──────────────────────────────────────────────────────────
 
+
 @cli.command()
 def status() -> None:
     """Show pipeline status and counts."""
@@ -177,7 +234,7 @@ def status() -> None:
     counts = db.status_counts(conn)
     total = sum(counts.values())
     click.echo(f"notes: {total}")
-    for s in ("pending", "processed", "scanned", "organized", "failed"):
+    for s in db.STATUSES:
         click.echo(f"  {s:12s} {counts.get(s, 0)}")
     click.echo()
     themes = db.list_themes(conn)
@@ -189,39 +246,41 @@ def status() -> None:
 
 # ── retry ───────────────────────────────────────────────────────────
 
+
 @cli.command("retry-failed")
 def retry_failed() -> None:
     """Re-enqueue failed notes as pending."""
     conn = _conn()
-    failed = db.list_notes(conn, status="failed")
-    for n in failed:
-        db.update_note(conn, n.id, status="pending")
-    click.echo(f"re-enqueued {len(failed)} note(s)")
+    n = db.set_status(conn, ("failed",), "pending")
+    click.echo(f"re-enqueued {n} note(s)")
 
 
 # ── delete ──────────────────────────────────────────────────────────
 
+
 @cli.command()
 @click.argument("query")
-def delete(query: str) -> None:
-    """Delete a note by title search."""
+@click.option("--yes", "-y", is_flag=True, help="Don't ask for confirmation.")
+def delete(query: str, yes: bool) -> None:
+    """Delete a note by id or title (substring, case-insensitive)."""
     conn = _conn()
-    matches = db.search_notes(conn, query)
+    matches = db.find_notes(conn, query)
     if not matches:
         click.echo("no match")
         return
     if len(matches) > 1:
         for m in matches:
             click.echo(f"  {m.id}: {m.title}")
-        click.echo("multiple matches — refine your query")
+        click.echo("multiple matches — pass the note id to pick one")
         return
     note = matches[0]
-    if click.confirm(f"delete '{note.title}'?"):
+    if yes or click.confirm(f"delete '{note.title}'?"):
         db.delete_note(conn, note.id)
         click.echo("deleted")
 
 
 # ── theme ───────────────────────────────────────────────────────────
+
 
 @cli.group()
 def theme() -> None:
@@ -236,19 +295,16 @@ def theme_list() -> None:
     if not themes:
         click.echo("no themes — add base themes with: notecast theme add <name> --base")
         return
+    counts = db.theme_note_counts(conn)
+    names = {t.id: t.name for t in themes}
+    parents: dict[str, list[str]] = {}
+    for child_id, parent_id in db.all_edges(conn):
+        if parent_id in names:
+            parents.setdefault(child_id, []).append(names[parent_id])
     for t in themes:
-        count = db.theme_note_count(conn, t.id)
         base = " [base]" if t.is_base else ""
-        parents = db.theme_parents(conn, t.id)
-        parent_info = ""
-        if parents:
-            parent_names = []
-            for pid in parents:
-                pt = db.get_theme(conn, pid)
-                if pt:
-                    parent_names.append(pt.name)
-            parent_info = f" ← {', '.join(parent_names)}"
-        click.echo(f"  {t.id}  {t.name} ({count}){base}{parent_info}")
+        parent_info = f" ← {', '.join(sorted(parents[t.id]))}" if t.id in parents else ""
+        click.echo(f"  {t.id}  {t.name} ({counts.get(t.id, 0)}){base}{parent_info}")
 
 
 @theme.command("add")
@@ -271,6 +327,9 @@ def theme_add(name: str, base: bool, desc: str | None, parent: str | None) -> No
         raise SystemExit(1)
     tid = db.add_theme(conn, name, description=desc, is_base=base, parent_id=parent_id)
     click.echo(f"created {tid}: {name}")
+    requeued = db.set_status(conn, ("unclassified",), "processed")
+    if requeued:
+        click.echo(f"re-queued {requeued} unclassified note(s) for classification")
 
 
 @theme.command("remove")
@@ -290,14 +349,24 @@ def theme_remove(name: str) -> None:
 
 # ── graph ───────────────────────────────────────────────────────────
 
+
 @cli.command()
-@click.option("-o", "--output", default="notecast-graph", help="Output filename (without extension).")
-@click.option("--format", "fmt", default="svg", type=click.Choice(["svg", "png", "pdf"]))
+@click.option(
+    "-o",
+    "--output",
+    default="notecast-graph",
+    show_default=True,
+    help="Output filename (without extension).",
+)
+@click.option(
+    "--format", "fmt", default="svg", show_default=True, type=click.Choice(["svg", "png", "pdf"])
+)
 def graph(output: str, fmt: str) -> None:
     """Render the theme DAG to SVG/PNG/PDF."""
     import graphviz
 
     from notecast.graph import render_dag
+
     conn = _conn()
     themes = db.list_themes(conn)
     if not themes:
@@ -317,6 +386,7 @@ def graph(output: str, fmt: str) -> None:
 
 # ── config ──────────────────────────────────────────────────────────
 
+
 @cli.group()
 def config() -> None:
     """View or set configuration."""
@@ -328,6 +398,9 @@ def config_get(key: str | None) -> None:
     """Show config (all or specific key)."""
     conn = _conn()
     if key:
+        if key not in db.DEFAULTS:
+            click.echo(f"error: unknown config key '{key}'", err=True)
+            raise SystemExit(1)
         click.echo(f"{key} = {db.get_config(conn, key)}")
     else:
         for k, v in sorted(db.all_config(conn).items()):
@@ -339,6 +412,11 @@ def config_get(key: str | None) -> None:
 @click.argument("value")
 def config_set(key: str, value: str) -> None:
     """Set a config value."""
+    try:
+        value = db.validate_config(key, value)
+    except db.ConfigError as e:
+        click.echo(f"error: {e}", err=True)
+        raise SystemExit(1) from None
     conn = _conn()
     db.set_config(conn, key, value)
     click.echo(f"{key} = {value}")
@@ -346,44 +424,46 @@ def config_set(key: str, value: str) -> None:
 
 # ── search ──────────────────────────────────────────────────────────
 
+
 @cli.command()
 @click.argument("query")
 @click.option("--similar", "-s", is_flag=True, help="Also show semantically similar notes.")
-@click.option("-n", default=5, help="Max results.")
+@click.option("-n", default=5, show_default=True, help="Max results.")
 def search(query: str, similar: bool, n: int) -> None:
     """Search notes by text (FTS5)."""
     conn = _conn()
-    results = db.search_notes(conn, query)[:n]
+    results = db.search_notes(conn, query, limit=n)
     if not results:
         click.echo("no results")
         return
+    names_by_note = db.note_theme_names(conn, [r.id for r in results])
     for note in results:
-        themes = db.note_theme_ids(conn, note.id)
-        theme_names = []
-        for tid in themes:
-            t = db.get_theme(conn, tid)
-            if t:
-                theme_names.append(t.name)
+        theme_names = names_by_note.get(note.id, [])
         tags = f" [{', '.join(theme_names)}]" if theme_names else ""
         click.echo(f"  {note.id}  {note.title} ({note.status}){tags}")
         if note.summary:
             click.echo(f"           {note.summary[:120]}")
 
-    if similar and results[0].vector:
+    top = db.get_note(conn, results[0].id) if similar else None
+    if top and top.vector:
         from notecast.pipeline import find_similar
-        all_notes = db.list_notes(conn)
-        others = [n for n in all_notes if n.id != results[0].id]
-        sim = find_similar(results[0].vector, others, k=n)
+
+        all_notes = db.list_notes(conn, with_vectors=True)
+        others = [o for o in all_notes if o.id != top.id]
+        sim = find_similar(
+            top.vector, others, k=n, threshold=db.get_float_config(conn, "similar_threshold")
+        )
         if sim:
-            click.echo(f"\nsimilar to '{results[0].title}':")
+            click.echo(f"\nsimilar to '{top.title}':")
             for s in sim:
                 click.echo(f"  {s.id}  {s.title}")
 
 
 # ── reset ───────────────────────────────────────────────────────────
 
+
 @cli.command()
-@click.option("--full", is_flag=True, help="Delete all data (notes + themes).")
+@click.option("--full", is_flag=True, help="Delete all notes and derived themes.")
 def reset(full: bool) -> None:
     """Reset pipeline state (or everything with --full)."""
     conn = _conn()
@@ -392,14 +472,18 @@ def reset(full: bool) -> None:
             return
         conn.execute("DELETE FROM note_themes")
         conn.execute("DELETE FROM notes")
+        # cascades to edges touching derived themes; base↔base edges survive
         conn.execute("DELETE FROM themes WHERE is_base=0")
-        conn.execute("DELETE FROM theme_edges")
         conn.commit()
-        click.echo("full reset complete")
-    else:
-        # soft reset: re-queue scanned → processed
-        conn.execute("UPDATE notes SET status='processed' WHERE status='scanned'")
         for name in ("classify_runs", "organize_runs", "consolidate_runs"):
             db.reset_counter(conn, name)
+        click.echo("full reset complete")
+    else:
+        # soft reset: drop all classifications and re-queue for classify.
+        # Derived themes are kept; consolidate prunes the ones left empty.
+        conn.execute("DELETE FROM note_themes")
         conn.commit()
-        click.echo("soft reset: scanned notes re-queued, counters cleared")
+        n = db.set_status(conn, ("unclassified", "scanned", "organized"), "processed")
+        for name in ("classify_runs", "organize_runs", "consolidate_runs"):
+            db.reset_counter(conn, name)
+        click.echo(f"soft reset: {n} note(s) re-queued for classification, counters cleared")

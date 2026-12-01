@@ -1,5 +1,27 @@
-site_name: notecast-py
+site_name: notecast
+site_description: Local note engine that builds a knowledge graph with a local LLM.
+site_url: https://muratcanozdemir.github.io/notecast-py/
+repo_url: https://github.com/muratcanozdemir/notecast-py
 nav:
   - Home: index.md
+  - Getting started: getting-started.md
+  - Guides:
+      - Importing notes: guides/importing.md
+      - The pipeline: guides/pipeline.md
+      - Themes: guides/themes.md
+      - Search: guides/search.md
+      - Configuration: guides/configuration.md
+      - Python API: guides/python.md
+  - CLI reference: reference.md
+  - Examples: examples.md
+  - Development: development.md
 plugins:
   - techdocs-core
+# Make `mkdocs build --strict` (CI) fail on broken links and anchors.
+validation:
+  omitted_files: warn
+  absolute_links: info
+  unrecognized_links: warn
+  links:
+    not_found: warn
+    anchors: warn

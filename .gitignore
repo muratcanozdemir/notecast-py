@@ -10,3 +10,4 @@ build/
 *.egg-info/
 notecast.db
 notecast.db-*
+.DS_Store

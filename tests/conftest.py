@@ -35,12 +35,14 @@ class FakeOllama:
         self.embed_dim = embed_dim
         self.reachable = reachable
         self.calls: list[str] = []
+        self.schemas: list[dict | None] = []
 
     def ping(self) -> bool:
         return self.reachable
 
-    def generate_json(self, prompt: str, *, system: str = "", model=None):
+    def generate_json(self, prompt: str, *, system: str = "", model=None, schema=None):
         self.calls.append(prompt)
+        self.schemas.append(schema)
         if not self._json_responses:
             raise AssertionError("FakeOllama: no more queued responses")
         response = self._json_responses.pop(0)
@@ -57,3 +59,27 @@ class FakeOllama:
 @pytest.fixture
 def fake_ollama():
     return FakeOllama
+
+
+@pytest.fixture
+def ollama_stub():
+    """A local HTTP stand-in for Ollama (see ollama_stub.py); yields its URL."""
+    from ollama_stub import OllamaStub
+
+    with OllamaStub() as stub:
+        yield stub.url
+
+
+@pytest.fixture
+def sandbox(tmp_path, monkeypatch, ollama_stub):
+    """Run as a user would: a fresh working directory and database, and
+    OLLAMA_URL pointing at the stub. Yields the environment for subprocesses."""
+    import os
+    import sys
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTECAST_DB", str(tmp_path / "notecast.db"))
+    monkeypatch.setenv("OLLAMA_URL", ollama_stub)
+    # `notecast` as the examples call it, from this interpreter's environment
+    monkeypatch.setenv("NOTECAST", f"{sys.executable} -m notecast")
+    return dict(os.environ)

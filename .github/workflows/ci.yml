@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -32,7 +35,40 @@ jobs:
         run: uv sync --group dev
 
       - name: Lint
-        run: uv run ruff check src tests
+        run: uv run ruff check src tests examples
 
-      - name: Test
+      - name: Format
+        run: uv run ruff format --check src tests examples
+
+      - name: Test (includes examples/ and the docs' code)
         run: uv run pytest --cov=src/notecast --cov-report=term-missing
+
+  docs:
+    name: docs and versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Docs build (strict, so broken links and anchors fail)
+        run: uvx --with mkdocs-techdocs-core mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
+
+      - name: Versions agree (pyproject.toml, uv.lock, release-please manifest)
+        # release-please bumps all three in its release PR; a hand edit to one
+        # of them would make the published version differ from the tag.
+        run: |
+          python3 - <<'EOF'
+          import json, sys, tomllib
+          project = tomllib.load(open("pyproject.toml", "rb"))["project"]
+          lock = [p["version"] for p in tomllib.load(open("uv.lock", "rb"))["package"] if p["name"] == project["name"]]
+          released = json.load(open(".release-please-manifest.json")).get(".")
+          print(f"pyproject={project['version']} uv.lock={lock} manifest={released}")
+          ok = lock == [project["version"]] and released in (None, project["version"])
+          sys.exit(0 if ok else "versions disagree: let release-please bump them, don't edit by hand")
+          EOF
