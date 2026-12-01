@@ -55,6 +55,7 @@ include = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["live: needs a real Ollama (NOTECAST_LIVE_OLLAMA_URL); see tests/live"]
 
 [tool.ruff]
 line-length = 100
