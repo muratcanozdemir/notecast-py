@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -33,6 +36,9 @@ jobs:
 
       - name: Lint
         run: uv run ruff check src tests
+
+      - name: Format
+        run: uv run ruff format --check src tests
 
       - name: Test
         run: uv run pytest --cov=src/notecast --cov-report=term-missing
