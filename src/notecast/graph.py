@@ -10,8 +10,7 @@ import graphviz
 from notecast import db
 
 
-def render_dag(conn: sqlite3.Connection, output: str = "notecast-graph",
-               fmt: str = "svg") -> Path:
+def render_dag(conn: sqlite3.Connection, output: str = "notecast-graph", fmt: str = "svg") -> Path:
     """Build DOT graph from themes and render to file. Returns output path."""
     themes = db.list_themes(conn)
     edges = db.all_edges(conn)
@@ -62,8 +61,9 @@ def render_dag(conn: sqlite3.Connection, output: str = "notecast-graph",
     # color palette by depth
     palette = ["#4A90D9", "#6AB04C", "#F0932B", "#EB4D4B", "#9B59B6", "#1ABC9C"]
 
+    counts = db.theme_note_counts(conn)
     for t in themes:
-        count = db.theme_note_count(conn, t.id)
+        count = counts.get(t.id, 0)
         depth = depths.get(t.id, 0)
         color = palette[depth % len(palette)]
 
