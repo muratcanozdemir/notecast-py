@@ -32,6 +32,30 @@ to end.
 | `tests/test_cli.py` | every command |
 | `tests/test_examples.py` | every script in `examples/`, against the stub |
 | `tests/test_docs.py` | the README and `docs/` (below) |
+| `tests/live/test_live.py` | all of it against a real Ollama (below) |
+
+## Live tests against a real model
+
+`tests/live` runs notecast against a real Ollama: every stage on the
+sample notes, obvious classifications, the similarity threshold, a
+missing model, and every script in `examples/`. They are skipped unless
+`NOTECAST_LIVE_OLLAMA_URL` is set, so CI and the usual `pytest` run don't
+need a model.
+
+`scripts/live/ollama.sh` runs Ollama in Docker, on the CPU, with the
+default models. The first start downloads about 2.3 GB into the Docker
+volume `notecast-ollama`; the tests then take a few minutes.
+
+<!-- docs-test: skip -->
+```bash
+scripts/live/ollama.sh start
+NOTECAST_LIVE_OLLAMA_URL=http://127.0.0.1:11434 uv run pytest tests/live -m live
+scripts/live/ollama.sh stop
+```
+
+`NOTECAST_LIVE_GEN_MODEL` and `NOTECAST_LIVE_EMBED_MODEL` test other
+models. The models are small, so the assertions check what any working
+model must get right (valid structure, obvious answers), not exact wording.
 
 ## Docs and examples are tested
 
