@@ -91,6 +91,81 @@ def _log(verbose: bool, msg: str) -> None:
         print(msg, file=sys.stderr)
 
 
+# ── output schemas (Ollama structured outputs) ──────────────────────
+#
+# Small models often wrap or reshape JSON (e.g. {"notes": {...}}) even when
+# the prompt shows the format. Passing a JSON schema makes Ollama constrain
+# decoding to it. The parsers below still accept the common wrapped shapes,
+# for servers that ignore the schema.
+
+_SUMMARY_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string"},
+        "keywords": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["summary", "keywords"],
+}
+
+
+def _classify_schema(themes: list[db.Theme], notes: list[db.Note]) -> dict[str, Any]:
+    theme_list = {
+        "type": "array",
+        "items": {"type": "string", "enum": [t.name for t in themes]},
+        "minItems": 1,
+        "maxItems": 3,
+    }
+    return {
+        "type": "object",
+        "properties": {n.id: theme_list for n in notes},
+        "required": [n.id for n in notes],
+    }
+
+
+def _organize_schema(notes: list[db.Note]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "subtopics": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "note_ids": {
+                            "type": "array",
+                            "items": {"type": "string", "enum": [n.id for n in notes]},
+                        },
+                    },
+                    "required": ["name", "note_ids"],
+                },
+                "minItems": 2,
+                "maxItems": 4,
+            }
+        },
+        "required": ["subtopics"],
+    }
+
+
+def _classify_mapping(result: Any, note_ids: set[str]) -> dict[str, Any]:
+    """Note id → theme name(s), from the expected object or a common variant:
+    {"notes": {...}}, or a list of {"id": ..., "theme"/"themes": ...}."""
+    if isinstance(result, dict) and not note_ids & result.keys():
+        for key in ("notes", "classification", "classifications", "result"):
+            if key in result:
+                result = result[key]
+                break
+    if isinstance(result, list):
+        mapping: dict[str, Any] = {}
+        for item in result:
+            if isinstance(item, dict) and isinstance(item.get("id"), str):
+                mapping[item["id"]] = item.get("themes", item.get("theme", []))
+        if not mapping:
+            raise LLMResponseError("expected a JSON object, got a list without note ids")
+        return mapping
+    return _expect_dict(result)
+
+
 # ── stage 1: process ───────────────────────────────────────────────
 
 
@@ -129,6 +204,7 @@ def process_notes(conn: sqlite3.Connection, llm: Ollama, *, verbose: bool = Fals
                 llm.generate_json(
                     _summarise_prompt(note.title, content, language, context),
                     system="You are a note analysis assistant. Return only valid JSON.",
+                    schema=_SUMMARY_SCHEMA,
                 )
             )
             summary = result.get("summary", "")
@@ -198,11 +274,13 @@ def classify_notes(
         _log(verbose, f"  classifying batch of {len(batch)}")
 
         try:
-            result = _expect_dict(
+            result = _classify_mapping(
                 llm.generate_json(
                     _classify_prompt(themes, batch),
                     system="You are a note classification assistant. Return only valid JSON.",
-                )
+                    schema=_classify_schema(themes, batch),
+                ),
+                {n.id for n in batch},
             )
         except OllamaUnavailable:
             raise
@@ -303,6 +381,7 @@ def organize_themes(conn: sqlite3.Connection, llm: Ollama, *, verbose: bool = Fa
                 llm.generate_json(
                     _organize_prompt(theme, notes, sorted(c.name for c in children.values())),
                     system="You are a knowledge organization assistant. Return only valid JSON.",
+                    schema=_organize_schema(notes),
                 )
             )
             subtopics = result.get("subtopics", [])

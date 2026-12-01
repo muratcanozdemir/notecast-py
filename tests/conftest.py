@@ -35,12 +35,14 @@ class FakeOllama:
         self.embed_dim = embed_dim
         self.reachable = reachable
         self.calls: list[str] = []
+        self.schemas: list[dict | None] = []
 
     def ping(self) -> bool:
         return self.reachable
 
-    def generate_json(self, prompt: str, *, system: str = "", model=None):
+    def generate_json(self, prompt: str, *, system: str = "", model=None, schema=None):
         self.calls.append(prompt)
+        self.schemas.append(schema)
         if not self._json_responses:
             raise AssertionError("FakeOllama: no more queued responses")
         response = self._json_responses.pop(0)

@@ -154,3 +154,18 @@ def test_generate_sends_num_ctx_and_uses_timeout(monkeypatch):
         },
         "timeout": 30,
     }
+
+
+def test_generate_json_sends_schema_as_format(monkeypatch):
+    seen = {}
+
+    def fake(req, timeout):
+        seen["body"] = json.loads(req.data)
+        return _FakeResponse({"response": "{}"})
+
+    monkeypatch.setattr("urllib.request.urlopen", fake)
+    schema = {"type": "object"}
+    Ollama().generate_json("p", schema=schema)
+    assert seen["body"]["format"] == schema
+    Ollama().generate_json("p")
+    assert seen["body"]["format"] == "json"
