@@ -450,7 +450,9 @@ def search(query: str, similar: bool, n: int) -> None:
 
         all_notes = db.list_notes(conn, with_vectors=True)
         others = [o for o in all_notes if o.id != top.id]
-        sim = find_similar(top.vector, others, k=n)
+        sim = find_similar(
+            top.vector, others, k=n, threshold=db.get_float_config(conn, "similar_threshold")
+        )
         if sim:
             click.echo(f"\nsimilar to '{top.title}':")
             for s in sim:

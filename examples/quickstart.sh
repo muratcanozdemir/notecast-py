@@ -5,7 +5,7 @@
 #
 # Uses $NOTECAST_DB if set, else a fresh database in a temporary directory,
 # so it never touches your own notes. Needs the two models pulled:
-#     ollama pull llama3.2:1b && ollama pull nomic-embed-text
+#     ollama pull llama3.2:3b && ollama pull nomic-embed-text
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

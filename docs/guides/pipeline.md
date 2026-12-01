@@ -11,9 +11,9 @@ add ─► pending ─[process]─► processed ─[classify]─► scanned ─[
 | Stage | Uses the LLM | What it does |
 |---|---|---|
 | `process` | yes, one call per note, plus an embedding | writes a 2–3 sentence summary, 3–8 keywords and an embedding; `pending` → `processed` |
-| `classify` | yes, one call per 20 notes | assigns each `processed` note to 1–3 existing themes → `scanned`; a note that fits none → `unclassified` |
+| `classify` | yes, one call per 20 notes | assigns each `processed` note to its best-fitting existing theme (up to 3 if clearly relevant) → `scanned`; a note that fits none → `unclassified` |
 | `organize` | yes, one call per theme | for each theme with at least `split_threshold` notes and some newly `scanned` ones, proposes 2–4 subtopics and files notes under them; its `scanned` notes → `organized` |
-| `consolidate` | no | links themes that share most of their notes and prunes empty derived themes |
+| `consolidate` | no | files derived themes under themes that hold most of their notes, and prunes empty derived themes |
 
 ## Note statuses
 

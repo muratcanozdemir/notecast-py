@@ -37,10 +37,14 @@ so the same theme is not split again on every run.
 
 ## Consolidation
 
-`consolidate` needs no model. For every pair of themes A and B, if at
-least half of A's notes are also in B, it makes B a parent of A (unless
-that would make a cycle). Then it deletes derived themes that have no
-notes and no subthemes.
+`consolidate` needs no model. For every derived theme A and any theme B,
+if at least half of A's notes are also in B, and B has at least as many
+notes as A, it makes B a parent of A (unless that would make a cycle). A must have
+at least `consolidate_min_notes` (3) notes: with one or two, a single
+shared note would count as full overlap and link unrelated themes. Base
+themes are never moved under another theme: only `--parent` does that.
+Then it
+deletes derived themes that have no notes and no subthemes.
 
 ## The graph
 

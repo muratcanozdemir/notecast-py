@@ -98,7 +98,7 @@ def test_missing_models_reports_unpulled(monkeypatch):
             {"models": [{"name": "nomic-embed-text:latest"}, {"name": "other:7b"}]}
         ),
     )
-    assert Ollama().missing_models() == ["llama3.2:1b"]
+    assert Ollama().missing_models() == ["llama3.2:3b"]
 
 
 def test_missing_models_empty_when_unreachable(monkeypatch):
@@ -147,7 +147,7 @@ def test_generate_sends_num_ctx_and_uses_timeout(monkeypatch):
     Ollama(num_ctx=8192, timeout=30).generate("p")
     assert seen == {
         "body": {
-            "model": "llama3.2:1b",
+            "model": "llama3.2:3b",
             "prompt": "p",
             "stream": False,
             "options": {"num_ctx": 8192},

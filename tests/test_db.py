@@ -338,6 +338,9 @@ def test_theme_note_counts_and_note_theme_names(conn):
         ("ollama_url", "localhost:11434"),
         ("gen_model", "  "),
         ("num_ctx", "-1"),
+        ("similar_threshold", "1.5"),
+        ("similar_threshold", "high"),
+        ("consolidate_min_notes", "0"),
     ],
 )
 def test_validate_config_rejects(key, value):
@@ -354,3 +357,11 @@ def test_validate_config_accepts_and_normalises():
 def test_get_int_config_falls_back_on_garbage(conn):
     db.set_config(conn, "split_threshold", "abc")
     assert db.get_int_config(conn, "split_threshold") == int(db.DEFAULTS["split_threshold"])
+
+
+def test_get_float_config(conn):
+    assert db.get_float_config(conn, "similar_threshold") == 0.7
+    db.set_config(conn, "similar_threshold", "0.55")
+    assert db.get_float_config(conn, "similar_threshold") == 0.55
+    db.set_config(conn, "similar_threshold", "junk")
+    assert db.get_float_config(conn, "similar_threshold") == 0.7
