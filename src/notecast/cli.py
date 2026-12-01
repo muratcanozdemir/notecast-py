@@ -122,7 +122,9 @@ def add(path: str, title: str | None, process: bool) -> None:
 
 @cli.command("add-batch")
 @click.argument("directory", type=click.Path(exists=True, file_okay=False))
-@click.option("--ext", default=".md,.txt", help="Comma-separated extensions to include.")
+@click.option(
+    "--ext", default=".md,.txt", show_default=True, help="Comma-separated extensions to include."
+)
 @click.option(
     "--exclude",
     "-x",
@@ -181,7 +183,7 @@ def add_batch(directory: str, ext: str, exclude: tuple[str, ...], dry_run: bool)
     default="auto",
     help="Run a specific stage or auto-detect.",
 )
-@click.option("-v", "--verbose", is_flag=True)
+@click.option("-v", "--verbose", is_flag=True, help="Print per-note progress to stderr.")
 def scan(stage: str, verbose: bool) -> None:
     """Run pipeline stages."""
     conn = _conn()
@@ -350,9 +352,15 @@ def theme_remove(name: str) -> None:
 
 @cli.command()
 @click.option(
-    "-o", "--output", default="notecast-graph", help="Output filename (without extension)."
+    "-o",
+    "--output",
+    default="notecast-graph",
+    show_default=True,
+    help="Output filename (without extension).",
 )
-@click.option("--format", "fmt", default="svg", type=click.Choice(["svg", "png", "pdf"]))
+@click.option(
+    "--format", "fmt", default="svg", show_default=True, type=click.Choice(["svg", "png", "pdf"])
+)
 def graph(output: str, fmt: str) -> None:
     """Render the theme DAG to SVG/PNG/PDF."""
     import graphviz
@@ -420,7 +428,7 @@ def config_set(key: str, value: str) -> None:
 @cli.command()
 @click.argument("query")
 @click.option("--similar", "-s", is_flag=True, help="Also show semantically similar notes.")
-@click.option("-n", default=5, help="Max results.")
+@click.option("-n", default=5, show_default=True, help="Max results.")
 def search(query: str, similar: bool, n: int) -> None:
     """Search notes by text (FTS5)."""
     conn = _conn()
