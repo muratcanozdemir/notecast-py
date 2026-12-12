@@ -76,7 +76,7 @@ are pulled (except for `consolidate`, which needs neither). See
 
 | Option | |
 |---|---|
-| `--stage auto\|process\|classify\|organize\|consolidate` | default `auto`: the stages that are due |
+| <code>--stage auto&#124;process&#124;classify&#124;organize&#124;consolidate</code> | default `auto`: the stages that are due |
 | `-v`, `--verbose` | per-note progress on stderr |
 
 ### `status`
@@ -137,7 +137,7 @@ Render the theme graph with Graphviz.
 | Option | |
 |---|---|
 | `-o`, `--output TEXT` | file name without extension; default `notecast-graph` |
-| `--format svg\|png\|pdf` | default `svg` |
+| <code>--format svg&#124;png&#124;pdf</code> | default `svg` |
 
 ## Configuration
 
