@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.1](https://github.com/muratcanozdemir/notecast-py/compare/v0.1.0...v0.1.1) (2026-12-12)
+
+
+### Documentation
+
+* fix stray backslashes in table cells ([707da7b](https://github.com/muratcanozdemir/notecast-py/commit/707da7b7e598c61b7c8fd3f24a10ee447cfe3a35))
+* fix stray backslashes in table cells ([a89e803](https://github.com/muratcanozdemir/notecast-py/commit/a89e80349ce14c352ddcd6d036bbfdd8b51c693b))
+* use the shared project-site theme ([d8caf3d](https://github.com/muratcanozdemir/notecast-py/commit/d8caf3de76e87f9582415ca6ac06e53d1e726a17))
+* use the shared project-site theme ([eb7e3ae](https://github.com/muratcanozdemir/notecast-py/commit/eb7e3ae4b41364531d01307b4e707c47ce04c9c3))
+
 ## 0.1.0 (2026-12-01)
 
 
